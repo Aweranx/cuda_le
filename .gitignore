@@ -1,0 +1,33 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
+# CMake & clangd cache
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+.cache/
+
+# Compiled binaries & CUDA intermediates
+*.o
+*.obj
+*.a
+*.so
+*.out
+*.exe
+*.ptx
+*.cubin
+*.fatbin
+
+# Nsight profiling reports
+*.nsys-rep
+*.ncu-rep
+*.qdrep
+*.sqlite
+
+# Editor / OS files
+.vscode/
+*.swp
+*~
+.DS_Store

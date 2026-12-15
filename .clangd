@@ -1,0 +1,27 @@
+CompileFlags:
+  Add:
+    - --cuda-path=/usr/local/cuda
+    - --cuda-gpu-arch=sm_120
+    - --no-cuda-version-check
+    - -I/usr/local/cuda/include
+    - -L/usr/local/cuda/lib64
+  Remove:
+    - -forward-unknown-to-host-compiler
+    - --generate-code=*
+    - -gencode*
+    - -arch=*
+    - -Xcompiler*
+    - -Xcudafe*
+    - --options-file
+    - -rdc=*
+    - --expt-extended-lambda
+    - --expt-relaxed-constexpr
+    - --diag-suppress*
+
+---
+If:
+  PathMatch: [.*\.cu, .*\.cuh]
+CompileFlags:
+  Add:
+    - -xcuda
+    - -std=c++20
