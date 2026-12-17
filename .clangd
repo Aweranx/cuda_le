@@ -3,7 +3,8 @@ CompileFlags:
     - --cuda-path=/usr/local/cuda
     - --cuda-gpu-arch=sm_120
     - --no-cuda-version-check
-    - -I/usr/local/cuda/include
+    - -isystem/usr/local/cuda/include
+    - -isystem/usr/local/cuda/include/cccl
     - -L/usr/local/cuda/lib64
   Remove:
     - -forward-unknown-to-host-compiler
@@ -17,6 +18,10 @@ CompileFlags:
     - --expt-extended-lambda
     - --expt-relaxed-constexpr
     - --diag-suppress*
+
+Diagnostics:
+  Suppress:
+    - deduction_guide_target_attr
 
 ---
 If:
