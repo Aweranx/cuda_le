@@ -1,48 +1,79 @@
-# Nsight 性能测试速查
+# Nsight (`ncu`) 测试速查
 
-## 0. 前置条件
+## 前置条件
 
-- **WSL2 权限（遇到 `ERR_NVGPUCTRPERM` 时）**：在 Windows 打开 **NVIDIA 控制面板** -> 顶部菜单 `桌面` -> 勾选 `启用开发者设置` -> 左侧 `开发人员` -> `管理 GPU 性能计数器` -> 选择 `允许所有用户访问性能计数器` -> 应用（不生效时在 Windows 终端执行 `wsl --shutdown` 重启）。
-- **Release 编译**：测性能务必使用 Release 模式（不要加 `-G`）：
-  ```bash
-  cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-  cmake --build build -j
-  ```
+- **Release 编译**：`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j`
+- **WSL2 权限报错 (`ERR_NVGPUCTRPERM`)**：Windows `NVIDIA 控制面板` -> `桌面` -> `启用开发者设置` -> `开发人员` -> `管理 GPU 性能计数器` -> `允许所有用户访问性能计数器`（不生效时在 Windows 执行 `wsl --shutdown`）。
 
 ---
 
-## 1. Nsight Compute (`ncu`) —— 单 Kernel 剖析（主力）
+## Reduce（Memory-bound）
 
-### 终端快速查看
+### 核心指标
+
+| 指标 | `ncu` Metric 名 | 关注点 |
+| :--- | :--- | :--- |
+| **Duration** | `gpu__time_duration.sum` | Kernel 耗时（越低越好） |
+| **DRAM Throughput** | `dram__throughput.avg.pct_of_peak_sustained_elapsed` | 显存带宽达峰率（核心进度条，目标 90%+） |
+| **DRAM 带宽** | `dram__bytes.sum.per_second` | 显存实际吞吐（GB/s） |
+| **Compute (SM)** | `sm__throughput.avg.pct_of_peak_sustained_elapsed` | 片上计算占用（避免抢先打满拖慢 DRAM） |
+| **L1/TEX Cache** | `l1tex__throughput.avg.pct_of_peak_sustained_active` | L1 / Shared Memory 通路占用 |
+
+### 测试命令
+
 ```bash
-ncu --kernel-name regex:reduce ./build/reduce/reduce_v0_baseline
+ncu --kernel-name regex:reduce \
+  --metrics gpu__time_duration.sum,dram__throughput.avg.pct_of_peak_sustained_elapsed,dram__bytes.sum.per_second,sm__throughput.avg.pct_of_peak_sustained_elapsed,l1tex__throughput.avg.pct_of_peak_sustained_active \
+  ./build/reduce/<可执行文件名>
 ```
-> `--kernel-name regex:<关键词>` 用于过滤（避免同时采集 `thrust` 等内部辅助 kernel）。
 
-### 采集完整报告（用于 GUI 查看与多版本对比）
+### 诊断命令（排查 Bank Conflict 与 `__syncthreads` 停顿）
+
 ```bash
-ncu --set full --kernel-name regex:reduce -o reduce_v0 -f ./build/reduce/reduce_v0_baseline
+ncu --kernel-name regex:reduce \
+  --metrics gpu__time_duration.sum,l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum,l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum,smsp__average_warps_issue_stalled_barrier_per_issue_active.ratio \
+  ./build/reduce/<可执行文件名>
 ```
-- 如果程序内有 warmup + 多次循环，用 `-s 1 -c 1` 跳过第 1 次并只采集 1 次：
-  ```bash
-  ncu --set full --kernel-name regex:reduce -s 1 -c 1 -o reduce_v0 -f ./build/reduce/reduce_v0_baseline
-  ```
-- **终端回看报告**：
-  ```bash
-  ncu -i reduce_v0.ncu-rep --page details
-  ```
-- **GUI 查看与对比**：在 Windows 安装 Nsight Compute，打开 `\\wsl.localhost\Ubuntu24.04\home\ranx\work\AIinfra\operator\cuda_le\reduce_v0.ncu-rep`，可拖入多个 `.ncu-rep` 做 Baseline 对比。
-- **源码行级热点**：编译时加 `-lineinfo`（不影响性能），GUI 中即可按源码行定位瓶颈。
-
-### 核心关注指标
-- **Reduce（Memory-bound）**：`Duration`、`Memory (DRAM) Throughput [%]`、`Branch Efficiency`、Shared Memory Bank Conflict、`Achieved Occupancy`。
-- **GEMM（Compute-bound）**：`Duration`、`Compute (SM) Throughput [%]`、Roofline 位置、L1/L2/Shared Memory 吞吐、Register 占用与 Occupancy。
 
 ---
 
-## 2. Nsight Systems (`nsys`) —— 整体时间线与拷贝开销
+## GEMM（Compute-bound）
+
+### 核心指标
+
+| 指标 | `ncu` Metric 名 | 关注点 |
+| :--- | :--- | :--- |
+| **Duration** | `gpu__time_duration.sum` | Kernel 耗时（计算有效算力 `TFLOPS = 2MNK / Duration` 及 vs cuBLAS 占比） |
+| **Compute (SM)** | `sm__throughput.avg.pct_of_peak_sustained_elapsed` | 算力达峰率（主进度条） |
+| **FMA 管线活跃率** | `sm__pipe_fma_cycles_active.avg.pct_of_peak_sustained_active` | SGEMM 中真正做 FP32 乘加的占比 |
+| **Tensor 管线活跃率** | `sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active` | FP16/BF16 Tensor Core 利用率 |
+| **DRAM Throughput** | `dram__throughput.avg.pct_of_peak_sustained_elapsed` | 显存带宽占比（做好 Tiling 后不应顶满） |
+| **L1/TEX Cache** | `l1tex__throughput.avg.pct_of_peak_sustained_active` | Shared Memory / L1 吞吐 |
+
+### 诊断指标
+
+| 指标 | `ncu` Metric 名 | 关注点 |
+| :--- | :--- | :--- |
+| **每线程寄存器数** | `launch__registers_per_thread` | 决定 Occupancy 上限（Register Tiling 重点看） |
+| **Local Mem 读/写字节** | `l1tex__t_bytes_pipe_lsu_mem_local_op_ld.sum` / `..._st.sum` | 非 0 表示发生寄存器 Spill，需立刻排查 |
+| **Shared Mem Bank Conflict** | `l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum` / `..._st.sum` | Padding / Swizzle 消除冲突 |
+| **Warp 停顿（Wait Global）** | `smsp__average_warps_issue_stalled_long_scoreboard_per_issue_active.ratio` | 等 Global Memory（用 `float4` + 双缓冲 / `cp.async` 缓解） |
+| **Warp 停顿（Wait Shared）** | `smsp__average_warps_issue_stalled_short_scoreboard_per_issue_active.ratio` | 等 Shared Memory（加大寄存器复用缓解） |
+| **Warp 停顿（MIO 队列）** | `smsp__average_warps_issue_stalled_mio_throttle_per_issue_active.ratio` | Shared Memory 指令队列堵塞（用 `LDS.128` 缓解） |
+| **Warp 停顿（Barrier）** | `smsp__average_warps_issue_stalled_barrier_per_issue_active.ratio` | 等 `__syncthreads()`（用双缓冲缓解） |
+
+### 测试命令
 
 ```bash
-nsys profile --stats=true -o reduce_v0_sys --force-overwrite=true ./build/reduce/reduce_v0_baseline
+ncu --kernel-name regex:gemm \
+  --metrics gpu__time_duration.sum,sm__throughput.avg.pct_of_peak_sustained_elapsed,sm__pipe_fma_cycles_active.avg.pct_of_peak_sustained_active,sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active,dram__throughput.avg.pct_of_peak_sustained_elapsed,l1tex__throughput.avg.pct_of_peak_sustained_active \
+  ./build/gemm/<可执行文件名>
 ```
-- `--stats=true` 会直接在终端汇总 CUDA API、H2D/D2H 内存拷贝与各 Kernel 耗时占比。
+
+### 诊断命令（排查 Spill、Bank Conflict 与 Warp 停顿）
+
+```bash
+ncu --kernel-name regex:gemm \
+  --metrics gpu__time_duration.sum,launch__registers_per_thread,l1tex__t_bytes_pipe_lsu_mem_local_op_ld.sum,l1tex__t_bytes_pipe_lsu_mem_local_op_st.sum,l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum,l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum,smsp__average_warps_issue_stalled_long_scoreboard_per_issue_active.ratio,smsp__average_warps_issue_stalled_short_scoreboard_per_issue_active.ratio,smsp__average_warps_issue_stalled_mio_throttle_per_issue_active.ratio,smsp__average_warps_issue_stalled_barrier_per_issue_active.ratio \
+  ./build/gemm/<可执行文件名>
+```

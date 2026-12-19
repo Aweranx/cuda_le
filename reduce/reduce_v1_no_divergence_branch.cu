@@ -6,9 +6,9 @@
 #include <time.h>
 #include <vector>
 
-#define THREAD_PER_BLOCK 128
+#define THREAD_PER_BLOCK 256
 
-__global__ void reduce0(const float *d_in, float *d_out) {
+__global__ void reduce1(const float *d_in, float *d_out) {
   // block及共享 blcok_local
   __shared__ float sdata[THREAD_PER_BLOCK];
 
@@ -21,9 +21,12 @@ __global__ void reduce0(const float *d_in, float *d_out) {
   __syncthreads();
 
   for (unsigned int s = 1; s < blockDim.x; s *= 2) {
-    // OPTIMIZEPOINT
-    if (tid % (2 * s) == 0) {
-      sdata[tid] += sdata[tid + s];
+    // OPTIMIZECOMPLETED:每一轮都只有前几个warp的线程在计算，后面的全都跳过
+    // OPTIMIZEPOINT：warp的bank conflict
+    // 以bank0为例：第一轮只有0和16线程冲突，第二轮就有0、8、16、24线程冲突
+    int index = 2 * s * tid;
+    if (index < blockDim.x) {
+      sdata[index] += sdata[index + s];
     }
     // OPTIMIZEPOINT
     // 所有的warp都加完一轮，block再推向下一个状态
@@ -71,7 +74,7 @@ int main() {
   // 每个block有多少个thread
   dim3 Block(THREAD_PER_BLOCK, 1);
 
-  reduce0<<<Grid, Block>>>(thrust::raw_pointer_cast(device_in.data()),
+  reduce1<<<Grid, Block>>>(thrust::raw_pointer_cast(device_in.data()),
                            thrust::raw_pointer_cast(device_out.data()));
 
   thrust::copy(device_out.begin(), device_out.end(), host_out.begin());

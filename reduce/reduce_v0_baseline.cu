@@ -6,7 +6,7 @@
 #include <time.h>
 #include <vector>
 
-#define THREAD_PER_BLOCK 128
+#define THREAD_PER_BLOCK 256
 
 __global__ void reduce0(const float *d_in, float *d_out) {
   // block及共享 blcok_local
@@ -21,7 +21,7 @@ __global__ void reduce0(const float *d_in, float *d_out) {
   __syncthreads();
 
   for (unsigned int s = 1; s < blockDim.x; s *= 2) {
-    // OPTIMIZEPOINT
+    // OPTIMIZEPOINT: warp发散：一个warp内的若干线程会空转,且取余指令很慢
     if (tid % (2 * s) == 0) {
       sdata[tid] += sdata[tid + s];
     }
