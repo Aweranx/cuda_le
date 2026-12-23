@@ -4,7 +4,7 @@ https://github.com/Liu-xiandong/How_to_optimize_in_GPU
 
 ## Roofline分析
 - reduce是Memory-bound，每访存1个float（4个字节）计算1次加法。
-- RTX5060ti的理论显存带宽约 448 GB/s，每秒最多读取 448/4 = 112G 个float，即 0.11 TFLOPS。
+- RTX5060ti的理论显存带宽约 448 GB/s，每秒最多读取 448/4 = 112G 个float，即计算能力理论最高为 0.11 TFLOPS。
 - RTX 5060 Ti 的 CUDA Core（FP32 单精度）理论峰值算力约为 24 TFLOPS
 
 ## 优化目标
