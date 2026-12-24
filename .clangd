@@ -1,10 +1,12 @@
 CompileFlags:
+  CompilationDatabase: build
   Add:
     - --cuda-path=/usr/local/cuda
     - --cuda-gpu-arch=sm_120
     - --no-cuda-version-check
     - -isystem/usr/local/cuda/include
     - -isystem/usr/local/cuda/include/cccl
+    - -isystem/home/ranx/work/AIinfra/operator/cuda_le/third_party/stb
     - -L/usr/local/cuda/lib64
   Remove:
     - -forward-unknown-to-host-compiler

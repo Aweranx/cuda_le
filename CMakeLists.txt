@@ -16,3 +16,4 @@ find_package(CUDAToolkit REQUIRED)
 
 add_subdirectory(reduce)
 add_subdirectory(gemm)
+add_subdirectory(imagehandle)
